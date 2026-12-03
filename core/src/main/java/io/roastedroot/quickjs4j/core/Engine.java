@@ -42,7 +42,9 @@ public final class Engine implements AutoCloseable {
     private final Map<String, Invokables> invokables;
     private final JsonCodec codec;
 
-    private final List<Object> javaRefs = new ArrayList<>();
+    private final Map<Integer, Object> javaRefs = new HashMap<>();
+    // never reset, so stale pointers held by JS can't alias newer objects
+    private int nextJavaRef;
 
     private static final String ENGINE_MODULE_NAME = "quickjs4j_engine";
     private static final String MODULE_NAME_FUNC = "module_name";
@@ -196,9 +198,7 @@ public final class Engine implements AutoCloseable {
             }
             var clazz = guestFunction.paramTypes().get(i);
             if (clazz == HostRef.class) {
-                javaRefs.add(args.get(i));
-                var ptr = javaRefs.size() - 1;
-                paramsStr.append(ptr);
+                paramsStr.append(addJavaRef(args.get(i)));
             } else {
                 paramsStr.append(jsonCodec().toJson(args.get(i), Object.class));
             }
@@ -260,8 +260,7 @@ public final class Engine implements AutoCloseable {
             if (res instanceof HostRef) {
                 res = ((HostRef) res).pointer();
             } else {
-                javaRefs.add(res);
-                res = javaRefs.size() - 1;
+                res = addJavaRef(res);
             }
         }
 
@@ -303,6 +302,17 @@ public final class Engine implements AutoCloseable {
             return refs;
         }
         return javaRefs.get(((Number) value).intValue());
+    }
+
+    private int addJavaRef(Object ref) {
+        var ptr = nextJavaRef++;
+        javaRefs.put(ptr, ref);
+        return ptr;
+    }
+
+    /** Drops all host references; pointers handed out earlier then resolve to {@code null}. */
+    public void clearHostRefs() {
+        javaRefs.clear();
     }
 
     /** The codec set with {@link Builder#withJsonCodec}, or the one found with ServiceLoader. */

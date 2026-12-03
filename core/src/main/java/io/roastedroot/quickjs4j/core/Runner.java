@@ -69,6 +69,17 @@ public final class Runner implements AutoCloseable {
                 "Timeout while invoking guest function");
     }
 
+    /** See {@link Engine#clearHostRefs()}. */
+    public void clearHostRefs() {
+        submitWithTimeout(
+                () -> {
+                    engine.clearHostRefs();
+                    return null;
+                },
+                this.timeoutMs,
+                "Timeout while clearing host refs");
+    }
+
     public String stdout() {
         return this.engine.stdout();
     }
