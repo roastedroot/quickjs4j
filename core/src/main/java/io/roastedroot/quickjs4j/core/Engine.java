@@ -135,7 +135,14 @@ public final class Engine implements AutoCloseable {
 
     private String invokeFunction() {
         var funInvoke =
-                "globalThis[quickjs4j_engine.module_name()][quickjs4j_engine.function_name()](...JSON.parse(quickjs4j_engine.args()))";
+                "(() => { var quickjs4j_mod = quickjs4j_engine.module_name(); var"
+                        + " quickjs4j_fn = quickjs4j_engine.function_name(); if"
+                        + " (['constructor', '__proto__', 'prototype'].includes(quickjs4j_mod)"
+                        + " || ['constructor', '__proto__',"
+                        + " 'prototype'].includes(quickjs4j_fn)) { throw new Error('invalid"
+                        + " module or function name'); } return"
+                        + " globalThis[quickjs4j_mod][quickjs4j_fn](...JSON.parse(quickjs4j_engine.args()));"
+                        + " })()";
         Function<String, String> setResult =
                 (value) ->
                         "java_invoke(quickjs4j_engine.module_name(),"
