@@ -73,7 +73,8 @@ class ScriptInterfaceGenericsTest {
                                 .getResourceAsStream("/ts/dist/out.js")
                                 .readAllBytes(),
                         StandardCharsets.UTF_8);
-        var processor = new StringListProcessor_Proxy(jsLibrary, new StringListContext());
+        var processor =
+                StringListProcessor_Proxy.builder(jsLibrary, new StringListContext()).build();
 
         // Act
         var input = List.of("hello", "world", "java");
@@ -97,7 +98,8 @@ class ScriptInterfaceGenericsTest {
                                 .getResourceAsStream("/ts/dist/out.js")
                                 .readAllBytes(),
                         StandardCharsets.UTF_8);
-        var processor = new StringListProcessor_Proxy(jsLibrary, new StringListContext());
+        var processor =
+                StringListProcessor_Proxy.builder(jsLibrary, new StringListContext()).build();
 
         // Act
         var input = List.of("apple", "banana", "cherry", "apricot", "blueberry");
@@ -120,7 +122,8 @@ class ScriptInterfaceGenericsTest {
                                 .getResourceAsStream("/ts/dist/out.js")
                                 .readAllBytes(),
                         StandardCharsets.UTF_8);
-        var processor = new StringListProcessor_Proxy(jsLibrary, new StringListContext());
+        var processor =
+                StringListProcessor_Proxy.builder(jsLibrary, new StringListContext()).build();
 
         // Act
         var input = List.of("one", "two", "three");
@@ -141,7 +144,8 @@ class ScriptInterfaceGenericsTest {
                                 .getResourceAsStream("/ts/dist/out.js")
                                 .readAllBytes(),
                         StandardCharsets.UTF_8);
-        var processor = new StringListProcessor_Proxy(jsLibrary, new StringListContext());
+        var processor =
+                StringListProcessor_Proxy.builder(jsLibrary, new StringListContext()).build();
 
         // Act
         var generated = processor.generateStrings(5);

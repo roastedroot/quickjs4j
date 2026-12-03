@@ -56,7 +56,7 @@ class Jackson3Test {
     public void scriptInterface() {
         var order =
                 new Order("o-1", List.of(new Item("SALE-1", 2, 10.0), new Item("FULL-1", 1, 5.0)));
-        try (var pricing = new Pricing_Proxy(SCRIPT, new Prices())) {
+        try (var pricing = Pricing_Proxy.builder(SCRIPT, new Prices()).build()) {
             assertEquals(new Total("o-1", 15.0), pricing.total(order));
         }
     }

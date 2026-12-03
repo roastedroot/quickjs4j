@@ -183,7 +183,7 @@ public interface Calculator {
     int subtract(int term1, int term2);
 }
 
-try (var calculator = new Calculator_Proxy(jsLibrary, new CalculatorContext()) {
+try (var calculator = Calculator_Proxy.builder(jsLibrary, new CalculatorContext()).build()) {
     calculator.add(1, 2);
     calculator.subtract(3, 1);
 }
@@ -208,7 +208,7 @@ Engine.builder().withJsonCodec(codec);
 Calculator_Proxy.builder(jsLibrary, new CalculatorContext()).withJsonCodec(codec).build();
 ```
 
-Migrating from 0.1: `Engine.DEFAULT_OBJECT_MAPPER` is removed, and `withObjectMapper(mapper)` becomes `withJsonCodec(Jackson2Codec.builder().withObjectMapper(mapper).build())`.
+Migrating from 0.1: `Engine.DEFAULT_OBJECT_MAPPER` is removed, and `withObjectMapper(mapper)` becomes `withJsonCodec(Jackson2Codec.builder().withObjectMapper(mapper).build())`. `new X_Proxy(...)` is deprecated, use `X_Proxy.builder(...).build()`.
 
 ## JSR-223 Scripting Engine
 

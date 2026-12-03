@@ -240,7 +240,10 @@ public class ScriptInterfaceProcessor extends Quickjs4jAbstractProcessor {
         }
         clazz.addMember(
                 parseBodyDeclaration(
-                        format("public %s(%s) { this(%s, null); }", proxy, params, args)));
+                        format(
+                                "/** @deprecated Use {@link #builder} instead. */ @Deprecated"
+                                        + " public %s(%s) { this(%s, null); }",
+                                proxy, params, args)));
 
         var constructor = clazz.addConstructor(Modifier.Keyword.PRIVATE);
         constructor.addParameter("String", "script");
