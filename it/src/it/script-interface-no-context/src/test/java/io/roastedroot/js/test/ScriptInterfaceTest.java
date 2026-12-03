@@ -24,7 +24,7 @@ class ScriptInterfaceTest {
     @Test
     public void scriptInterfaceUsage() throws Exception {
         // Arrange
-        var userFunctionProxy = new UserFunction_Proxy(jsLibrary("*"));
+        var userFunctionProxy = UserFunction_Proxy.builder(jsLibrary("*")).build();
 
         // Act
         var result = userFunctionProxy.operation(3, 2);
@@ -39,7 +39,7 @@ class ScriptInterfaceTest {
     @Test
     public void scriptInterfaceUsage2() throws Exception {
         // Arrange
-        var userFunctionProxy = new UserFunction_Proxy(jsLibrary("+"));
+        var userFunctionProxy = UserFunction_Proxy.builder(jsLibrary("+")).build();
 
         // Act
         var result = userFunctionProxy.operation(3, 2);
