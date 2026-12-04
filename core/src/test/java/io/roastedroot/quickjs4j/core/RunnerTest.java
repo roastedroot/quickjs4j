@@ -2,6 +2,8 @@ package io.roastedroot.quickjs4j.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -281,6 +283,37 @@ public class RunnerTest {
         assertEquals(new Point(2, 5), choose2);
 
         runner.close();
+    }
+
+    @Test
+    public void clearHostRefs() {
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("keep", List.of(HostRef.class), Integer.class))
+                        .add(new GuestFunction("kept", List.of(), HostRef.class))
+                        .build();
+        var libraryCode =
+                "function keep(ref) { globalThis.kept = ref; return ref; };\n"
+                        + "function kept() { return globalThis.kept; };\n";
+        var jsEngine = Engine.builder().addInvokables(invokables).build();
+
+        try (var runner = Runner.builder().withEngine(jsEngine).withTimeoutMs(60_000).build()) {
+            var first = new Point(1, 2);
+            var firstPtr =
+                    runner.invokeGuestFunction("from_js", "keep", List.of(first), libraryCode);
+            assertEquals(
+                    first, runner.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+
+            runner.clearHostRefs();
+
+            assertNull(runner.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+            var second = new Point(3, 4);
+            var secondPtr =
+                    runner.invokeGuestFunction("from_js", "keep", List.of(second), libraryCode);
+            assertNotEquals(firstPtr, secondPtr);
+            assertEquals(
+                    second, runner.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+        }
     }
 
     @Test

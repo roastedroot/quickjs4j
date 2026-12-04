@@ -2,6 +2,9 @@ package io.roastedroot.quickjs4j.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -329,6 +332,56 @@ public class EngineTest {
         assertEquals(2, refs.size());
         assertEquals(new Point(10, 20), refs.get(0));
         assertEquals(new Point(30, 40), refs.get(1));
+    }
+
+    @Test
+    public void clearHostRefs() {
+        var builtins =
+                Builtins.builder("from_java")
+                        .add(
+                                new HostFunction(
+                                        "describe",
+                                        List.of(HostRef.class),
+                                        String.class,
+                                        (args) -> String.valueOf(args.get(0))))
+                        .build();
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("keep", List.of(HostRef.class), Integer.class))
+                        .add(new GuestFunction("pointer", List.of(HostRef.class), Integer.class))
+                        .add(new GuestFunction("kept", List.of(), HostRef.class))
+                        .add(new GuestFunction("describeKept", List.of(), String.class))
+                        .build();
+        var libraryCode =
+                "function keep(ref) { globalThis.kept = ref; return ref; };\n"
+                    + "function pointer(ref) { return ref; };\n"
+                    + "function kept() { return globalThis.kept; };\n"
+                    + "function describeKept() { return from_java.describe(globalThis.kept); };\n";
+
+        try (var engine =
+                Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
+            var first = new Point(1, 2);
+            var firstPtr =
+                    engine.invokeGuestFunction("from_js", "keep", List.of(first), libraryCode);
+            assertSame(
+                    first, engine.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+
+            engine.clearHostRefs();
+
+            var second = new Point(3, 4);
+            var secondPtr =
+                    engine.invokeGuestFunction("from_js", "pointer", List.of(second), libraryCode);
+            assertNotEquals(firstPtr, secondPtr);
+            assertNull(engine.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+            assertEquals(
+                    "null",
+                    engine.invokeGuestFunction("from_js", "describeKept", List.of(), libraryCode));
+
+            var third = new Point(5, 6);
+            engine.invokeGuestFunction("from_js", "keep", List.of(third), libraryCode);
+            assertSame(
+                    third, engine.invokeGuestFunction("from_js", "kept", List.of(), libraryCode));
+        }
     }
 
     @Test

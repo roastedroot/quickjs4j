@@ -162,6 +162,8 @@ try (var myTestModule = new MyJsTestModule()) {
 }
 ```
 
+Referenced objects are held until the `Engine` is closed or `clearHostRefs()` is called on it (or on its `Runner`); after that, pointers still held by JavaScript resolve to `null`.
+
 ## High Level API
 
 An higher level API is exposed for convenience to wrap everything up for the most common use cases.
