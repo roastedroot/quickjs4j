@@ -164,6 +164,30 @@ try (var myTestModule = new MyJsTestModule()) {
 
 Referenced objects are held until the `Engine` is closed or `clearHostRefs()` is called on it (or on its `Runner`); after that, pointers still held by JavaScript resolve to `null`.
 
+### Hiding the global objects
+
+By default, your Java functions show up in JavaScript as global objects, like `from_java.my_java_func(40, 2)` in the example above, and your JavaScript functions are exported the same way, like `from_js.sub`.
+
+If you don't want scripts to see these objects, for example because you give them your own JavaScript API instead, turn them off:
+
+```java
+var engine =
+    Engine.builder()
+          .addBuiltins(JavaApi_Builtins.toBuiltins(new JavaApi()))
+          .addInvokables(JsApi_Invokables.toInvokables())
+          .withJsGlobals(false)
+          .build();
+```
+
+Calling JavaScript from Java works exactly as before.
+JavaScript can still call your Java functions through the low-level `java_invoke` function, which takes and returns JSON:
+
+```javascript
+const result = JSON.parse(java_invoke("from_java", "my_java_func", JSON.stringify([40, 2])));
+```
+
+This only hides the objects. It is not a security boundary: any script can still call `java_invoke`.
+
 ## High Level API
 
 An higher level API is exposed for convenience to wrap everything up for the most common use cases.
