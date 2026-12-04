@@ -76,7 +76,7 @@
     <javy-plugin.version>999.0.0-SNAPSHOT</javy-plugin.version>
 
     <!-- runtime versions -->
-    <endive.version>1.2.0</endive.version>
+    <endive.version>1.3.0</endive.version>
     <jackson.version>2.23.0</jackson.version>
     <jackson3.version>3.3.0</jackson3.version>
     <javaparser.version>3.28.2</javaparser.version>
