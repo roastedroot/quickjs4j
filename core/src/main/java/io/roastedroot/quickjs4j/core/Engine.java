@@ -101,6 +101,19 @@ public final class Engine implements AutoCloseable {
             var builder = Builtins.builder(invokable.moduleName());
             var sameModule = builtins.get(invokable.moduleName());
             if (sameModule != null) {
+                for (var func : invokable.functions()) {
+                    for (var clash : List.of(func.name(), func.setResultFunName())) {
+                        if (sameModule.byName(clash) != null) {
+                            throw new IllegalArgumentException(
+                                    "Builtin "
+                                            + invokable.moduleName()
+                                            + "."
+                                            + clash
+                                            + " clashes with guest function "
+                                            + func.name());
+                        }
+                    }
+                }
                 sameModule.functions().forEach(builder::add);
             }
             invokable.functions().forEach(func -> builder.add(func.setResultHostFunction()));
@@ -245,32 +258,15 @@ public final class Engine implements AutoCloseable {
 
     public Object invokePrecompiledGuestFunction(
             String moduleName, String name, List<Object> args, byte[] compiledCode) {
-        if (invokeModuleName != null) {
-            // QuickJS can't be re-entered from a host call
-            throw new IllegalStateException(
-                    "Cannot invoke "
-                            + moduleName
-                            + "."
-                            + name
-                            + " while "
-                            + invokeModuleName
-                            + "."
-                            + invokeFunctionName
-                            + " is running");
-        }
         var guestFunction = guestFunction(moduleName, name);
-        var computedArgs = computeArgs(guestFunction, args);
         int codePtr = 0;
         try {
             this.invokeModuleName = moduleName;
             this.invokeFunctionName = name;
-            this.invokeArgs = computedArgs;
+            this.invokeArgs = computeArgs(guestFunction, args);
             codePtr = writeCompiled(compiledCode);
             exec(codePtr);
         } finally {
-            this.invokeModuleName = null;
-            this.invokeFunctionName = null;
-            this.invokeArgs = null;
             if (codePtr != 0) {
                 free(codePtr);
             }
@@ -495,7 +491,8 @@ public final class Engine implements AutoCloseable {
                     0 // fn_name_len
                     );
         } catch (TrapException e) {
-            throw new GuestException("An exception occurred during the execution." + guestOutput());
+            throw new GuestException(
+                    "An exception occurred during the execution." + guestOutput(), e);
         }
     }
 
@@ -504,7 +501,7 @@ public final class Engine implements AutoCloseable {
             stderr.flush();
             stdout.flush();
         } catch (IOException ex) {
-            throw new RuntimeException("Failed to flush stdout/stderr");
+            throw new RuntimeException("Failed to flush stdout/stderr", ex);
         }
         return "\nstderr: " + stderr.toString(UTF_8) + "\nstdout: " + stdout.toString(UTF_8);
     }

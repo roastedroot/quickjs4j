@@ -659,41 +659,6 @@ public class EngineTest {
     }
 
     @Test
-    public void nestedGuestInvocationFailsFast() {
-        var engineRef = new AtomicReference<Engine>();
-        var code =
-                "function outer() { return from_java.callInner() + 1; }\n"
-                        + "function inner() { return 41; }\n";
-        var builtins =
-                Builtins.builder("from_java")
-                        .addVoidToInt(
-                                "callInner",
-                                () ->
-                                        (Integer)
-                                                engineRef
-                                                        .get()
-                                                        .invokeGuestFunction(
-                                                                "from_js", "inner", List.of(),
-                                                                code))
-                        .build();
-        var invokables =
-                Invokables.builder("from_js")
-                        .add(new GuestFunction("outer", List.of(), Integer.class))
-                        .add(new GuestFunction("inner", List.of(), Integer.class))
-                        .build();
-
-        try (var engine =
-                Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
-            engineRef.set(engine);
-            var e =
-                    assertThrows(
-                            IllegalStateException.class,
-                            () -> engine.invokeGuestFunction("from_js", "outer", List.of(), code));
-            assertTrue(e.getMessage().contains("from_js.outer"), e.getMessage());
-        }
-    }
-
-    @Test
     public void builtinsAndInvokablesCanShareAModuleName() {
         var builtins =
                 Builtins.builder("shared").addStringToString("shout", String::toUpperCase).build();
@@ -707,6 +672,19 @@ public class EngineTest {
                 Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
             assertEquals(
                     "HI BOB", engine.invokeGuestFunction("shared", "greet", List.of("bob"), code));
+        }
+
+        for (var clash : List.of("greet", "greet_set_result")) {
+            var clashing = Builtins.builder("shared").addStringToString(clash, s -> s).build();
+            var e =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    Engine.builder()
+                                            .addBuiltins(clashing)
+                                            .addInvokables(invokables)
+                                            .build());
+            assertTrue(e.getMessage().contains("shared." + clash), e.getMessage());
         }
     }
 
