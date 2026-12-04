@@ -177,7 +177,7 @@ public final class Engine implements AutoCloseable {
         Promise.resolve(__quickjs4j_guests[__quickjs4j_module][__quickjs4j_function](...__quickjs4j_args)).then(
           (value) => java_invoke(
             __quickjs4j_module, __quickjs4j_function + "_set_result", JSON.stringify([value])),
-          (err) => { throw err; });
+          (err) => console.error(`${err}\\n${err?.stack ?? ""}`));
         }
         """
                 .formatted(
@@ -264,6 +264,7 @@ public final class Engine implements AutoCloseable {
             this.invokeModuleName = moduleName;
             this.invokeFunctionName = name;
             this.invokeArgs = computeArgs(guestFunction, args);
+            guestFunction.clearResult();
             codePtr = writeCompiled(compiledCode);
             exec(codePtr);
         } finally {
@@ -272,6 +273,15 @@ public final class Engine implements AutoCloseable {
             }
         }
 
+        if (!guestFunction.hasResult()) {
+            throw new GuestException(
+                    "Guest function "
+                            + moduleName
+                            + "."
+                            + name
+                            + " did not return: it rejected or never settled"
+                            + guestOutput());
+        }
         return guestFunction.getResult();
     }
 
