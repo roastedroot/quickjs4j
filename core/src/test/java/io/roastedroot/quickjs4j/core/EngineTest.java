@@ -635,6 +635,182 @@ public class EngineTest {
     }
 
     @Test
+    public void unknownGuestFunctionThrows() {
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("known", List.of(), Integer.class))
+                        .build();
+        var code = "function known() { return 1; }\n";
+
+        try (var engine = Engine.builder().addInvokables(invokables).build()) {
+            var missingFunction =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () ->
+                                    engine.invokeGuestFunction(
+                                            "from_js", "missing", List.of(), code));
+            assertTrue(missingFunction.getMessage().contains("missing"));
+            var missingModule =
+                    assertThrows(
+                            IllegalArgumentException.class,
+                            () -> engine.invokeGuestFunction("nope", "known", List.of(), code));
+            assertTrue(missingModule.getMessage().contains("nope"));
+        }
+    }
+
+    @Test
+    public void nestedGuestInvocationFailsFast() {
+        var engineRef = new AtomicReference<Engine>();
+        var code =
+                "function outer() { return from_java.callInner() + 1; }\n"
+                        + "function inner() { return 41; }\n";
+        var builtins =
+                Builtins.builder("from_java")
+                        .addVoidToInt(
+                                "callInner",
+                                () ->
+                                        (Integer)
+                                                engineRef
+                                                        .get()
+                                                        .invokeGuestFunction(
+                                                                "from_js", "inner", List.of(),
+                                                                code))
+                        .build();
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("outer", List.of(), Integer.class))
+                        .add(new GuestFunction("inner", List.of(), Integer.class))
+                        .build();
+
+        try (var engine =
+                Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
+            engineRef.set(engine);
+            var e =
+                    assertThrows(
+                            IllegalStateException.class,
+                            () -> engine.invokeGuestFunction("from_js", "outer", List.of(), code));
+            assertTrue(e.getMessage().contains("from_js.outer"), e.getMessage());
+        }
+    }
+
+    @Test
+    public void builtinsAndInvokablesCanShareAModuleName() {
+        var builtins =
+                Builtins.builder("shared").addStringToString("shout", String::toUpperCase).build();
+        var invokables =
+                Invokables.builder("shared")
+                        .add(new GuestFunction("greet", List.of(String.class), String.class))
+                        .build();
+        var code = "function greet(name) { return shared.shout(\"hi \" + name); }\n";
+
+        try (var engine =
+                Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
+            assertEquals(
+                    "HI BOB", engine.invokeGuestFunction("shared", "greet", List.of("bob"), code));
+        }
+    }
+
+    @Test
+    public void guestFunctionCanReplaceGeneratedGlobals() {
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("hide", List.of(), Integer.class))
+                        .build();
+        var code =
+                "function hide() {\n"
+                        + "  globalThis.quickjs4j_engine = undefined;\n"
+                        + "  globalThis.from_js = undefined;\n"
+                        + "  return 42;\n"
+                        + "}\n";
+
+        for (var jsGlobals : new boolean[] {true, false}) {
+            try (var engine =
+                    Engine.builder().addInvokables(invokables).withJsGlobals(jsGlobals).build()) {
+                assertEquals(42, engine.invokeGuestFunction("from_js", "hide", List.of(), code));
+            }
+        }
+    }
+
+    @Test
+    public void guestFunctionsWithoutJsGlobals() {
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(
+                                new GuestFunction(
+                                        "add",
+                                        List.of(Integer.class, Integer.class),
+                                        Integer.class))
+                        .add(new GuestFunction("twice", List.of(Integer.class), Integer.class))
+                        .build();
+        var code =
+                "function add(a, b) { return a + b; }\n"
+                        + "async function twice(x) { return await Promise.resolve(x * 2); }\n";
+
+        try (var engine = Engine.builder().addInvokables(invokables).withJsGlobals(false).build()) {
+            assertEquals(5, engine.invokeGuestFunction("from_js", "add", List.of(2, 3), code));
+            assertEquals(42, engine.invokeGuestFunction("from_js", "twice", List.of(21), code));
+            var compiled = engine.compilePortableGuestFunction(code);
+            assertEquals(
+                    7,
+                    engine.invokePrecompiledGuestFunction(
+                            "from_js", "add", List.of(3, 4), compiled));
+        }
+    }
+
+    @Test
+    public void withoutJsGlobalsNothingIsGenerated() {
+        var builtins =
+                Builtins.builder("from_java")
+                        .addStringToString("shout", String::toUpperCase)
+                        .build();
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("probe", List.of(), List.class))
+                        .build();
+        var code =
+                "function probe() {\n"
+                        + "  return [typeof quickjs4j_engine, typeof globalThis.from_js,"
+                        + " typeof globalThis.from_java];\n"
+                        + "}\n";
+
+        try (var engine =
+                Engine.builder().addBuiltins(builtins).addInvokables(invokables).build()) {
+            assertEquals(
+                    List.of("object", "object", "object"),
+                    engine.invokeGuestFunction("from_js", "probe", List.of(), code));
+        }
+        try (var engine =
+                Engine.builder()
+                        .addBuiltins(builtins)
+                        .addInvokables(invokables)
+                        .withJsGlobals(false)
+                        .build()) {
+            assertEquals(0, engine.jsPreludeLineCount());
+            assertEquals(
+                    List.of("undefined", "undefined", "undefined"),
+                    engine.invokeGuestFunction("from_js", "probe", List.of(), code));
+        }
+    }
+
+    @Test
+    public void withoutJsGlobalsBuiltinsAreReachedThroughJavaInvoke() {
+        var builtins =
+                Builtins.builder("from_java")
+                        .addStringToString("shout", String::toUpperCase)
+                        .build();
+
+        try (var engine = Engine.builder().addBuiltins(builtins).withJsGlobals(false).build()) {
+            compileAndExec(
+                    engine,
+                    "console.log(JSON.parse(java_invoke(\"from_java\", \"shout\","
+                            + " JSON.stringify([\"x\"]))));");
+            assertEquals("X\n", engine.stdout());
+            assertThrows(
+                    GuestException.class, () -> compileAndExec(engine, "from_java.shout(\"x\");"));
+        }
+    }
+
+    @Test
     public void enableCachingOfCompiledJS() throws Exception {
         // Build QuickJs instance
         var engine = Engine.builder().build();
