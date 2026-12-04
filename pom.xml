@@ -70,7 +70,7 @@
     <maven-jar-plugin.version>3.5.0</maven-jar-plugin.version>
 
     <!-- test time versions -->
-    <junit.version>5.14.4</junit.version>
+    <junit.version>5.14.5</junit.version>
 
     <!-- Javy plugin wasm tag, pinned by digest in wkg.lock -->
     <javy-plugin.version>999.0.0-SNAPSHOT</javy-plugin.version>
