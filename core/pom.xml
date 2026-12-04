@@ -119,6 +119,7 @@
               <name>io.roastedroot.quickjs4j.core.JavyPluginModule</name>
               <wasmFile>../javy_quickjs4j_plugin.wasm</wasmFile>
               <moduleInterface>io.roastedroot.quickjs4j.core.Engine</moduleInterface>
+              <methodSplitting>true</methodSplitting>
             </configuration>
           </execution>
         </executions>
