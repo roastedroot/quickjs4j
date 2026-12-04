@@ -57,8 +57,10 @@ public final class Engine implements AutoCloseable {
 
     private final ScriptCache cache;
 
-    private int jsPreludeLineCount;
-    private String jsPrelude;
+    private final String jsPrelude;
+    private final int jsPreludeLineCount;
+    private final String jsSuffix;
+    private final String jsEpilogue;
 
     public static Builder builder() {
         return new Builder();
@@ -73,7 +75,8 @@ public final class Engine implements AutoCloseable {
             Logger logger,
             ByteArrayOutputStream stdout,
             ByteArrayOutputStream stderr,
-            long gcThreshold) {
+            long gcThreshold,
+            boolean jsGlobals) {
         this.codec = codec != null ? codec : JsonCodecs.discover();
         this.builtins = builtins;
         this.cache = cache;
@@ -93,16 +96,29 @@ public final class Engine implements AutoCloseable {
 
         this.wasiOpts = wasiOptsBuilder.build();
         this.wasi = WasiPreview1.builder().withOptions(this.wasiOpts).withLogger(logger).build();
-        // set_result builtins
-        invokables.entrySet().stream()
-                .forEach(
-                        e -> {
-                            var builder = Builtins.builder(e.getKey());
-                            e.getValue()
-                                    .functions()
-                                    .forEach(entry -> builder.add(entry.setResultHostFunction()));
-                            this.builtins.put(e.getKey(), builder.build());
-                        });
+        // set_result builtins, sharing the module with any builtins of the same name
+        for (var invokable : invokables.values()) {
+            var builder = Builtins.builder(invokable.moduleName());
+            var sameModule = builtins.get(invokable.moduleName());
+            if (sameModule != null) {
+                for (var func : invokable.functions()) {
+                    for (var clash : List.of(func.name(), func.setResultFunName())) {
+                        if (sameModule.byName(clash) != null) {
+                            throw new IllegalArgumentException(
+                                    "Builtin "
+                                            + invokable.moduleName()
+                                            + "."
+                                            + clash
+                                            + " clashes with guest function "
+                                            + func.name());
+                        }
+                    }
+                }
+                sameModule.functions().forEach(builder::add);
+            }
+            invokable.functions().forEach(func -> builder.add(func.setResultHostFunction()));
+            builtins.put(invokable.moduleName(), builder.build());
+        }
         this.invokables = invokables;
         instance =
                 Instance.builder(JavyPluginModule.load())
@@ -116,7 +132,10 @@ public final class Engine implements AutoCloseable {
                         .build();
         exports = new Engine_ModuleExports(instance);
         exports.initializeRuntime(gcThreshold);
-        buildJsPrelude();
+        jsPrelude = jsGlobals ? generateJsPrelude() : "";
+        jsPreludeLineCount = (int) jsPrelude.chars().filter(c -> c == '\n').count();
+        jsSuffix = jsGlobals ? generateJsSuffix() : "";
+        jsEpilogue = generateJsEpilogue();
     }
 
     private String readJavyString(int ptr, int len) {
@@ -135,22 +154,42 @@ public final class Engine implements AutoCloseable {
                 moduleName, name, args, compilePortableGuestFunction(libraryCode));
     }
 
-    private String invokeFunction() {
-        var funInvoke =
-                "globalThis[quickjs4j_engine.module_name()][quickjs4j_engine.function_name()](...JSON.parse(quickjs4j_engine.args()))";
-        Function<String, String> setResult =
-                (value) ->
-                        "java_invoke(quickjs4j_engine.module_name(),"
-                                + " quickjs4j_engine.function_name() + \"_set_result\","
-                                + " JSON.stringify(["
-                                + value
-                                + "]))";
+    // Dispatches the call through java_invoke, so it works with or without the generated globals
+    private String generateJsEpilogue() {
+        var guests = new StringBuilder();
+        for (var invokable : invokables.values()) {
+            guests.append(jsString(invokable.moduleName())).append(": {");
+            for (var func : invokable.functions()) {
+                guests.append(jsString(func.name()))
+                        .append(": ")
+                        .append(func.globalName())
+                        .append(", ");
+            }
+            guests.append("}, ");
+        }
+        return """
+        {
+        const __quickjs4j_engine = (fn) => JSON.parse(java_invoke("%s", fn, "[]"));
+        const __quickjs4j_guests = {%s};
+        const __quickjs4j_module = __quickjs4j_engine("%s");
+        const __quickjs4j_function = __quickjs4j_engine("%s");
+        const __quickjs4j_args = JSON.parse(__quickjs4j_engine("%s"));
+        Promise.resolve(__quickjs4j_guests[__quickjs4j_module][__quickjs4j_function](...__quickjs4j_args)).then(
+          (value) => java_invoke(
+            __quickjs4j_module, __quickjs4j_function + "_set_result", JSON.stringify([value])),
+          (err) => console.error(`${err}\\n${err?.stack ?? ""}`));
+        }
+        """
+                .formatted(
+                        ENGINE_MODULE_NAME,
+                        guests,
+                        MODULE_NAME_FUNC,
+                        FUNCTION_NAME_FUNC,
+                        ARGS_FUNC);
+    }
 
-        return "Promise.resolve("
-                + funInvoke
-                + ").then((value) => { "
-                + setResult.apply("value")
-                + " }, (err) => { throw err; })";
+    private String jsString(String value) {
+        return codec.toJson(value, String.class);
     }
 
     // Plan:
@@ -168,10 +207,8 @@ public final class Engine implements AutoCloseable {
             buf.append(jsPrelude);
             buf.append(libraryCode);
             buf.append('\n');
-            buf.append(jsSuffix());
-            buf.append('\n');
-            buf.append(invokeFunction());
-            buf.append(";\n");
+            buf.append(jsSuffix);
+            buf.append(jsEpilogue);
 
             codePtr = compileRaw(buf.toString().getBytes(UTF_8));
             return readCompiled(codePtr);
@@ -182,8 +219,20 @@ public final class Engine implements AutoCloseable {
         }
     }
 
-    private String computeArgs(String moduleName, String name, List<Object> args) {
-        GuestFunction guestFunction = invokables.get(moduleName).byName(name);
+    private GuestFunction guestFunction(String moduleName, String name) {
+        var invokable = invokables.get(moduleName);
+        if (invokable == null) {
+            throw new IllegalArgumentException("No invokables registered for module " + moduleName);
+        }
+        var guestFunction = invokable.byName(name);
+        if (guestFunction == null) {
+            throw new IllegalArgumentException(
+                    "Failed to find guest function with name " + name + " in module " + moduleName);
+        }
+        return guestFunction;
+    }
+
+    private String computeArgs(GuestFunction guestFunction, List<Object> args) {
         if (guestFunction.paramTypes().size() != args.size()) {
             throw new IllegalArgumentException(
                     "Guest function should be invoked with the expected "
@@ -209,11 +258,13 @@ public final class Engine implements AutoCloseable {
 
     public Object invokePrecompiledGuestFunction(
             String moduleName, String name, List<Object> args, byte[] compiledCode) {
+        var guestFunction = guestFunction(moduleName, name);
         int codePtr = 0;
         try {
             this.invokeModuleName = moduleName;
             this.invokeFunctionName = name;
-            this.invokeArgs = computeArgs(moduleName, name, args);
+            this.invokeArgs = computeArgs(guestFunction, args);
+            guestFunction.clearResult();
             codePtr = writeCompiled(compiledCode);
             exec(codePtr);
         } finally {
@@ -222,7 +273,16 @@ public final class Engine implements AutoCloseable {
             }
         }
 
-        return invokables.get(moduleName).byName(name).getResult();
+        if (!guestFunction.hasResult()) {
+            throw new GuestException(
+                    "Guest function "
+                            + moduleName
+                            + "."
+                            + name
+                            + " did not return: it rejected or never settled"
+                            + guestOutput());
+        }
+        return guestFunction.getResult();
     }
 
     private long[] invokeBuiltin(Instance instance, long[] args) {
@@ -340,11 +400,10 @@ public final class Engine implements AutoCloseable {
     }
 
     // This function dynamically generates the global functions defined by the Builtins
-    private void buildJsPrelude() {
+    private String generateJsPrelude() {
         var preludeBuilder = new StringBuilder();
         for (Map.Entry<String, Builtins> builtin : builtins.entrySet()) {
             preludeBuilder.append("globalThis." + builtin.getKey() + " = {};\n");
-            jsPreludeLineCount++;
             for (var func : builtins.get(builtin.getKey()).functions()) {
                 preludeBuilder.append(
                         "globalThis."
@@ -356,14 +415,13 @@ public final class Engine implements AutoCloseable {
                                 + "\", \""
                                 + func.name()
                                 + "\", JSON.stringify(args))) };\n");
-                jsPreludeLineCount++;
             }
         }
-        jsPrelude = preludeBuilder.toString();
+        return preludeBuilder.toString();
     }
 
     // This function dynamically generates the js handlers for Invokables
-    private String jsSuffix() {
+    private String generateJsSuffix() {
         var suffixBuilder = new StringBuilder();
         for (Map.Entry<String, Invokables> invokable : invokables.entrySet()) {
             // The object is already defined by the set_result, just add the handlers
@@ -426,21 +484,8 @@ public final class Engine implements AutoCloseable {
 
             return aggregatedCodePtr; // 32 bit
         } catch (TrapException e) {
-            try {
-                stderr.flush();
-                stdout.flush();
-            } catch (IOException ex) {
-                throw new RuntimeException("Failed to flush stdout/stderr");
-            }
-
             throw new IllegalArgumentException(
-                    "Failed to compile JS code:\n"
-                            + new String(jsCode, UTF_8)
-                            + "\nstderr: "
-                            + stderr.toString(UTF_8)
-                            + "\nstdout: "
-                            + stdout.toString(UTF_8),
-                    e);
+                    "Failed to compile JS code:\n" + new String(jsCode, UTF_8) + guestOutput(), e);
         }
     }
 
@@ -456,19 +501,19 @@ public final class Engine implements AutoCloseable {
                     0 // fn_name_len
                     );
         } catch (TrapException e) {
-            try {
-                stderr.flush();
-                stdout.flush();
-            } catch (IOException ex) {
-                throw new RuntimeException("Failed to flush stdout/stderr");
-            }
-
             throw new GuestException(
-                    "An exception occurred during the execution.\nstderr: "
-                            + stderr.toString(UTF_8)
-                            + "\nstdout: "
-                            + stdout.toString(UTF_8));
+                    "An exception occurred during the execution." + guestOutput(), e);
         }
+    }
+
+    private String guestOutput() {
+        try {
+            stderr.flush();
+            stdout.flush();
+        } catch (IOException ex) {
+            throw new RuntimeException("Failed to flush stdout/stderr", ex);
+        }
+        return "\nstderr: " + stderr.toString(UTF_8) + "\nstdout: " + stdout.toString(UTF_8);
     }
 
     public String stdout() {
@@ -572,6 +617,7 @@ public final class Engine implements AutoCloseable {
         private ByteArrayOutputStream stdout;
         private ByteArrayOutputStream stderr;
         private long gcThreshold = DEFAULT_GC_THRESHOLD;
+        private boolean jsGlobals = true;
 
         private Builder() {}
 
@@ -627,6 +673,12 @@ public final class Engine implements AutoCloseable {
             return this;
         }
 
+        /** {@code false} skips the generated {@code globalThis.<module>.<fn>} wrappers. */
+        public Builder withJsGlobals(boolean jsGlobals) {
+            this.jsGlobals = jsGlobals;
+            return this;
+        }
+
         public Engine build() {
             if (memoryFactory == null) {
                 memoryFactory = ByteArrayMemory::new;
@@ -662,7 +714,8 @@ public final class Engine implements AutoCloseable {
                     logger,
                     stdout,
                     stderr,
-                    gcThreshold);
+                    gcThreshold,
+                    jsGlobals);
         }
     }
 }
