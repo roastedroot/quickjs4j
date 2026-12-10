@@ -146,11 +146,7 @@ public final class Engine implements AutoCloseable {
                                 + value
                                 + "]))";
 
-        return "Promise.resolve("
-                + funInvoke
-                + ").then((value) => { "
-                + setResult.apply("value")
-                + " }, (err) => { throw err; })";
+        return setResult.apply("await " + funInvoke);
     }
 
     // Plan:
@@ -209,11 +205,13 @@ public final class Engine implements AutoCloseable {
 
     public Object invokePrecompiledGuestFunction(
             String moduleName, String name, List<Object> args, byte[] compiledCode) {
+        var guestFunction = invokables.get(moduleName).byName(name);
         int codePtr = 0;
         try {
             this.invokeModuleName = moduleName;
             this.invokeFunctionName = name;
             this.invokeArgs = computeArgs(moduleName, name, args);
+            guestFunction.clearResult();
             codePtr = writeCompiled(compiledCode);
             exec(codePtr);
         } finally {
@@ -222,7 +220,15 @@ public final class Engine implements AutoCloseable {
             }
         }
 
-        return invokables.get(moduleName).byName(name).getResult();
+        if (!guestFunction.hasResult()) {
+            throw new GuestException(
+                    "Guest function "
+                            + moduleName
+                            + "."
+                            + name
+                            + " did not return a result, its promise never settled");
+        }
+        return guestFunction.getResult();
     }
 
     private long[] invokeBuiltin(Instance instance, long[] args) {

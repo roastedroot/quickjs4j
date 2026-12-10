@@ -635,6 +635,40 @@ public class EngineTest {
     }
 
     @Test
+    public void guestFunctionWithoutResultThrows() {
+        var invokables =
+                Invokables.builder("from_js")
+                        .add(new GuestFunction("f", List.of(String.class), Integer.class))
+                        .build();
+        var code =
+                "async function f(mode) {\n"
+                        + "  if (mode === \"reject\") { throw new Error(\"kaboom\"); }\n"
+                        + "  if (mode === \"hang\") { await new Promise(() => {}); }\n"
+                        + "  return 42;\n"
+                        + "}\n";
+
+        try (var engine = Engine.builder().addInvokables(invokables).build()) {
+            assertEquals(42, engine.invokeGuestFunction("from_js", "f", List.of("ok"), code));
+            var rejected =
+                    assertThrows(
+                            GuestException.class,
+                            () ->
+                                    engine.invokeGuestFunction(
+                                            "from_js", "f", List.of("reject"), code));
+            assertTrue(rejected.getMessage().contains("Error: kaboom"), rejected.getMessage());
+            assertEquals(42, engine.invokeGuestFunction("from_js", "f", List.of("ok"), code));
+            var hanging =
+                    assertThrows(
+                            GuestException.class,
+                            () ->
+                                    engine.invokeGuestFunction(
+                                            "from_js", "f", List.of("hang"), code));
+            assertTrue(hanging.getMessage().contains("from_js.f"), hanging.getMessage());
+            assertEquals(42, engine.invokeGuestFunction("from_js", "f", List.of("ok"), code));
+        }
+    }
+
+    @Test
     public void enableCachingOfCompiledJS() throws Exception {
         // Build QuickJs instance
         var engine = Engine.builder().build();
