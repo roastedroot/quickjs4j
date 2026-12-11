@@ -3,6 +3,8 @@ package io.roastedroot.quickjs4j.core;
 import java.util.List;
 
 public class GuestFunction {
+    private static final Object NO_RESULT = new Object();
+
     private final String name;
     // TODO: this, eventually, enables decoupling from global definitions
     private final String globalName;
@@ -11,7 +13,7 @@ public class GuestFunction {
     private final HostFunction setResultHostFunction;
 
     // this is surely not thread safe ...
-    private Object result;
+    private Object result = NO_RESULT;
 
     public GuestFunction(String name, List<Class> paramTypes, Class returnType) {
         this(name, name, paramTypes, returnType);
@@ -55,6 +57,14 @@ public class GuestFunction {
     }
 
     public Object getResult() {
-        return this.result;
+        return hasResult() ? result : null;
+    }
+
+    void clearResult() {
+        result = NO_RESULT;
+    }
+
+    boolean hasResult() {
+        return result != NO_RESULT;
     }
 }
