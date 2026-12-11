@@ -15,3 +15,8 @@ digest = "sha256:41306eee14eb66e8a7f479fa80d418d278b5b1eb2d5af8325d5c2793701ca29
 requirement = "=0.1.1"
 version = "0.1.1"
 digest = "sha256:41306eee14eb66e8a7f479fa80d418d278b5b1eb2d5af8325d5c2793701ca29f"
+
+[[packages.versions]]
+requirement = "=0.2.0"
+version = "0.2.0"
+digest = "sha256:41306eee14eb66e8a7f479fa80d418d278b5b1eb2d5af8325d5c2793701ca29f"
